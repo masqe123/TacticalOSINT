@@ -34,7 +34,7 @@ export default function TacticalMap({ threats, theme, onThreatClick }: TacticalM
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const labelsLayerRef = useRef<L.TileLayer | null>(null);
   
-  const [mapType, setMapType] = React.useState<'default' | 'satellite'>('satellite');
+  const [mapType, setMapType] = React.useState<'default' | 'satellite'>('default');
   const [isMapReady, setIsMapReady] = React.useState(false);
   const hasFittedBoundsRef = useRef<boolean>(false);
   

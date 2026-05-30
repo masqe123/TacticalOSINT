@@ -196,11 +196,35 @@ export default function Home() {
   const [newSiteName, setNewSiteName] = useState('');
   const [isAddingWebsite, setIsAddingWebsite] = useState(false);
 
-  // Collapsible toggle states
-  const [showTagsList, setShowTagsList] = useState(true);
-  const [showWebsitesList, setShowWebsitesList] = useState(false);
-  const [showTwitterList, setShowTwitterList] = useState(false);
-  const [showRedditList, setShowRedditList] = useState(true);
+  // Collapsible toggle states (All hidden/collapsed by default!)
+  const [showTagsSection, setShowTagsSection] = useState(false);
+  const [showWebsitesSection, setShowWebsitesSection] = useState(false);
+  const [showRedditSection, setShowRedditSection] = useState(false);
+  const [showTelegramSection, setShowTelegramSection] = useState(false);
+  const [showWeatherSection, setShowWeatherSection] = useState(true);
+  const [showAbuseIpSection, setShowAbuseIpSection] = useState(false);
+
+  // Weather States
+  const [weatherCity, setWeatherCity] = useState('');
+  const [weatherData, setWeatherData] = useState<any>(null);
+  const [weatherLoading, setWeatherLoading] = useState(false);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
+  const [modalWeather, setModalWeather] = useState<any | null>(null);
+
+  // AbuseIPDB CTI States
+  const [ctiIp, setCtiIp] = useState('');
+  const [ctiIpData, setCtiIpData] = useState<any>(null);
+  const [ctiIpLoading, setCtiIpLoading] = useState(false);
+  const [ctiIpError, setCtiIpError] = useState<string | null>(null);
+
+  const [showVtSection, setShowVtSection] = useState(false);
+
+  // VirusTotal CTI States
+  const [vtSearchType, setVtSearchType] = useState<'domain' | 'url' | 'hash'>('domain');
+  const [vtQuery, setVtQuery] = useState('');
+  const [vtData, setVtData] = useState<any>(null);
+  const [vtLoading, setVtLoading] = useState(false);
+  const [vtError, setVtError] = useState<string | null>(null);
 
   // Reddit Subreddit States
   const [redditSubreddits, setRedditSubreddits] = useState<any[]>([]);
@@ -247,8 +271,7 @@ export default function Home() {
   // Expanded Message History IDs set
   const [expandedTgMsgHistory, setExpandedTgMsgHistory] = useState<Record<number, boolean>>({});
   
-  // Settings view toggle
-  const [showTelegramList, setShowTelegramList] = useState(true);
+  // Settings view toggle is now managed by showTelegramSection
 
   // Helper functions for Telegram URL Deep Linking
   const openTelegramSource = (m: any) => {
@@ -527,6 +550,259 @@ export default function Home() {
       setIsLoadingEventTweets(false);
     }
   };
+
+  const handleSearchWeather = async (cityToSearch: string) => {
+    if (!cityToSearch.trim()) return;
+    setWeatherLoading(true);
+    setWeatherError(null);
+    addLog('info', `OPENWEATHER: '${cityToSearch.toUpperCase()}' İÇİN METEOROLOJİK VERİ ALINIYOR...`);
+    try {
+      const res = await fetch(`${API}/api/weather/current?city=${encodeURIComponent(cityToSearch)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setWeatherData(data);
+        addLog('success', `METEOROLOJİ RAPORU: ${data.city.toUpperCase()} RAPORU BAŞARIYLA ALINDI.`);
+      } else {
+        const err = await res.json();
+        setWeatherError(err.detail || 'Hava durumu bilgisi alınamadı.');
+        addLog('error', `OPENWEATHER HATASI: ARANAN ŞEHİR VERİSİ BULUNAMADI.`);
+      }
+    } catch {
+      setWeatherError('Bağlantı zaman aşımına uğradı.');
+      addLog('error', `OPENWEATHER AĞ BAĞLANTI HATASI.`);
+    } finally {
+      setWeatherLoading(false);
+    }
+  };
+
+  const handleSearchIpReputation = async (ipToSearch: string) => {
+    if (!ipToSearch.trim()) return;
+    setCtiIpLoading(true);
+    setCtiIpError(null);
+    addLog('info', `ABUSEIPDB CTI: '${ipToSearch}' IP REPUTATION SORGULANIYOR...`);
+    try {
+      const res = await fetch(`${API}/api/cti/abuseipdb?ip=${encodeURIComponent(ipToSearch.trim())}`);
+      if (res.ok) {
+        const data = await res.json();
+        setCtiIpData(data);
+        addLog('success', `CTI RAPORU: ${ipToSearch} REPUTATION SKORU %${data.abuse_score}.`);
+      } else {
+        const err = await res.json();
+        setCtiIpError(err.detail || 'IP reputation verisi alınamadı.');
+        addLog('error', `ABUSEIPDB HATASI: IP REPUTATION SORGUSU BAŞARISIZ.`);
+      }
+    } catch {
+      setCtiIpError('Bağlantı zaman aşımına uğradı.');
+      addLog('error', `ABUSEIPDB AĞ BAĞLANTI HATASI.`);
+    } finally {
+      setCtiIpLoading(false);
+    }
+  };
+
+  const handleSearchVt = async (type: 'domain' | 'url' | 'hash', queryToSearch: string) => {
+    if (!queryToSearch.trim()) return;
+    setVtLoading(true);
+    setVtError(null);
+    setVtSearchType(type);
+    setVtQuery(queryToSearch.trim());
+    addLog('info', `VIRUSTOTAL CTI: '${queryToSearch}' ${type.toUpperCase()} SORGULANIYOR...`);
+    try {
+      const res = await fetch(`${API}/api/cti/virustotal/${type}?${type}=${encodeURIComponent(queryToSearch.trim())}`);
+      if (res.ok) {
+        const data = await res.json();
+        setVtData(data);
+        addLog('success', `VIRUSTOTAL RAPORU: ${queryToSearch} TESPİT ORANI: ${data.malicious} motor zararlı buldu.`);
+      } else {
+        const err = await res.json();
+        setVtError(err.detail || 'VirusTotal reputation verisi alınamadı.');
+        addLog('error', `VIRUSTOTAL HATASI: SORGULAMA BAŞARISIZ.`);
+      }
+    } catch {
+      setVtError('Bağlantı zaman aşımına uğradı.');
+      addLog('error', `VIRUSTOTAL AĞ BAĞLANTI HATASI.`);
+    } finally {
+      setVtLoading(false);
+    }
+  };
+
+  const renderTextWithCtiLinks = (text: string) => {
+    if (!text) return '';
+    
+    // Pattern captures: IP address (Group 1), File Hash (Group 2), URL (Group 3)
+    const pattern = /(\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b)|(\b[a-fA-F0-9]{64}\b|\b[a-fA-F0-9]{40}\b|\b[a-fA-F0-9]{32}\b)|(https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&//=]*))/g;
+    
+    const parts = text.split(pattern);
+    if (parts.length === 1) {
+      return text;
+    }
+    
+    const resultElements: any[] = [];
+    for (let i = 0; i < parts.length; i += 4) {
+      if (parts[i]) {
+        resultElements.push(parts[i]);
+      }
+      
+      const ip = parts[i + 1];
+      if (ip) {
+        resultElements.push(
+          <button
+            key={`ip-${i}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowAbuseIpSection(true);
+              setCtiIp(ip);
+              handleSearchIpReputation(ip);
+            }}
+            className="cti-ip-link"
+            style={{
+              background: 'rgba(139, 92, 246, 0.15)',
+              border: '1px solid rgba(139, 92, 246, 0.45)',
+              color: '#a78bfa',
+              padding: '1px 4px',
+              borderRadius: '3px',
+              fontFamily: 'Share Tech Mono',
+              fontSize: '11px',
+              cursor: 'pointer',
+              fontWeight: 'bold',
+              margin: '0 2px',
+              display: 'inline-block',
+              transition: 'all 0.2s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'rgba(139, 92, 246, 0.3)';
+              e.currentTarget.style.borderColor = 'rgba(139, 92, 246, 0.8)';
+              e.currentTarget.style.boxShadow = '0 0 6px rgba(139, 92, 246, 0.4)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'rgba(139, 92, 246, 0.15)';
+              e.currentTarget.style.borderColor = 'rgba(139, 92, 246, 0.45)';
+              e.currentTarget.style.boxShadow = 'none';
+            }}
+            title="AbuseIPDB CTI Sorgusu Yap"
+          >
+            🔒 {ip}
+          </button>
+        );
+      }
+      
+      const fileHash = parts[i + 2];
+      if (fileHash) {
+        resultElements.push(
+          <button
+            key={`hash-${i}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowVtSection(true);
+              setVtSearchType('hash');
+              setVtQuery(fileHash);
+              handleSearchVt('hash', fileHash);
+            }}
+            className="cti-hash-link"
+            style={{
+              background: 'rgba(239, 68, 68, 0.15)',
+              border: '1px solid rgba(239, 68, 68, 0.45)',
+              color: '#f87171',
+              padding: '1px 4px',
+              borderRadius: '3px',
+              fontFamily: 'Share Tech Mono',
+              fontSize: '11px',
+              cursor: 'pointer',
+              fontWeight: 'bold',
+              margin: '0 2px',
+              display: 'inline-block',
+              transition: 'all 0.2s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'rgba(239, 68, 68, 0.3)';
+              e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.8)';
+              e.currentTarget.style.boxShadow = '0 0 6px rgba(239, 68, 68, 0.4)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'rgba(239, 68, 68, 0.15)';
+              e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.45)';
+              e.currentTarget.style.boxShadow = 'none';
+            }}
+            title="VirusTotal Hash İtibar Sorgusu Yap"
+          >
+            🔑 {fileHash.substring(0, 8)}...
+          </button>
+        );
+      }
+      
+      const urlMatch = parts[i + 3];
+      if (urlMatch) {
+        resultElements.push(
+          <button
+            key={`url-${i}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowVtSection(true);
+              setVtSearchType('url');
+              setVtQuery(urlMatch);
+              handleSearchVt('url', urlMatch);
+            }}
+            className="cti-url-link"
+            style={{
+              background: 'rgba(239, 68, 68, 0.15)',
+              border: '1px solid rgba(239, 68, 68, 0.45)',
+              color: '#f87171',
+              padding: '1px 4px',
+              borderRadius: '3px',
+              fontFamily: 'Share Tech Mono',
+              fontSize: '11px',
+              cursor: 'pointer',
+              fontWeight: 'bold',
+              margin: '0 2px',
+              display: 'inline-block',
+              transition: 'all 0.2s ease',
+              maxWidth: '180px',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              verticalAlign: 'middle'
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'rgba(239, 68, 68, 0.3)';
+              e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.8)';
+              e.currentTarget.style.boxShadow = '0 0 6px rgba(239, 68, 68, 0.4)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'rgba(239, 68, 68, 0.15)';
+              e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.45)';
+              e.currentTarget.style.boxShadow = 'none';
+            }}
+            title={`VirusTotal URL İtibar Sorgusu Yap:\n${urlMatch}`}
+          >
+            🔗 {urlMatch}
+          </button>
+        );
+      }
+    }
+    
+    return <>{resultElements}</>;
+  };
+
+  const renderTextWithIpLinks = renderTextWithCtiLinks;
+
+  // Auto-fetch weather when briefing modal is opened
+  useEffect(() => {
+    if (selectedEvent && selectedEvent.location && selectedEvent.location !== 'Genel' && selectedEvent.location !== 'Bilinmeyen') {
+      setModalWeather(null);
+      fetch(`${API}/api/weather/current?city=${encodeURIComponent(selectedEvent.location)}`)
+        .then(res => {
+          if (res.ok) return res.json();
+          throw new Error();
+        })
+        .then(data => {
+          setModalWeather(data);
+        })
+        .catch(() => {
+          setModalWeather(null);
+        });
+    } else {
+      setModalWeather(null);
+    }
+  }, [selectedEvent]);
 
 
 
@@ -1255,6 +1531,51 @@ export default function Home() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backendStatus]);
 
+  // Dedicated weather location auto-detection & search effect
+  useEffect(() => {
+    if (backendStatus !== 'online') return;
+    
+    const detectLocationAndSearchWeather = async () => {
+      try {
+        const response = await fetch('https://ipapi.co/json/');
+        if (response.ok) {
+          const data = await response.json();
+          if (data.city) {
+            setWeatherCity(data.city);
+            handleSearchWeather(data.city);
+            addLog('success', `GİRİŞ KONUMU ALINDI: Giriş yapılan şehir '${data.city.toUpperCase()}'. Meteorolojik analiz başlatıldı.`);
+            return;
+          }
+        }
+      } catch (e) {
+        console.warn("Location detection service failed, trying backup...");
+      }
+
+      try {
+        const response = await fetch('https://freeipapi.com/api/json');
+        if (response.ok) {
+          const data = await response.json();
+          if (data.cityName) {
+            setWeatherCity(data.cityName);
+            handleSearchWeather(data.cityName);
+            addLog('success', `GİRİŞ KONUMU ALINDI (Yedek): Giriş yapılan şehir '${data.cityName.toUpperCase()}'. Meteorolojik analiz başlatıldı.`);
+            return;
+          }
+        }
+      } catch (e) {
+        console.warn("All location detection services failed, using fallback 'Ankara'.");
+      }
+
+      // Fallback
+      setWeatherCity('Ankara');
+      handleSearchWeather('Ankara');
+      addLog('info', `GİRİŞ KONUMU ALINAMADI: Varsayılan şehir 'ANKARA' sorgulanıyor...`);
+    };
+
+    detectLocationAndSearchWeather();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [backendStatus]);
+
   // Poll live data every 5s (Reddit refreshes separately every 5 mins)
   useEffect(() => {
     if (backendStatus !== 'online') return;
@@ -1849,22 +2170,19 @@ export default function Home() {
         
         {/* ──── LEFT COLUMN: İSTİHBARAT YAPILANDIRMA PANELI ──── */}
         <div className="tac-sidebar" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Panel 1: Takip Edilecek Etiketler */}
           <div className="tac-panel">
-            <div className="tac-panel-head">
+            <div className="tac-panel-head" style={{ cursor: 'pointer' }} onClick={() => setShowTagsSection(!showTagsSection)}>
               <div className="tac-panel-title">
-                <span className="ind-dot amber" /> İstihbarat Yapılandırma Paneli
+                <span className="ind-dot amber" /> [1] TAKİP EDİLECEK ETİKETLER ({watchlists.length})
               </div>
-              <span className="tac-panel-tag">YAPILANDIRMA</span>
+              <span className="tac-panel-tag" style={{ background: showTagsSection ? 'rgba(245,158,11,0.2)' : 'rgba(245,158,11,0.05)', border: '1px solid rgba(245,158,11,0.4)', color: '#f59e0b', fontSize: '10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '20px', height: '20px', borderRadius: '3px', transition: 'all 0.2s ease-in-out' }}>
+                {showTagsSection ? '▲' : '▼'}
+              </span>
             </div>
             
-            <div className="tac-panel-body" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              
-              {/* SECTION: WATCH TAGS */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <span style={{ fontSize: '10px', color: 'var(--text-primary)', fontWeight: 'bold', fontFamily: 'Share Tech Mono', letterSpacing: '0.5px' }}>
-                  [1] TAKİP EDİLECEK ETİKETLER (ANAHTAR KELİMELER)
-                </span>
-                
+            {showTagsSection && (
+              <div className="tac-panel-body" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <form onSubmit={handleAddWatchlist} style={{ display: 'flex', gap: '6px' }}>
                   <input
                     type="text"
@@ -1907,45 +2225,41 @@ export default function Home() {
                   <span style={{ fontSize: '8px', color: 'var(--text-muted)' }}>* Toplu eklemek için metni girip [ENTER] tuşuna basınız.</span>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px', borderBottom: '1px dashed var(--border-color)', paddingBottom: '4px' }}>
-                  <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontFamily: 'Share Tech Mono' }}>AKTİF TAKİP ETİKETLERİ ({watchlists.length})</span>
-                  <button 
-                    onClick={() => setShowTagsList(!showTagsList)}
-                    className="tac-btn small"
-                    style={{ fontSize: '9px', padding: '1px 6px', height: '18px', cursor: 'pointer' }}
-                  >
-                    {showTagsList ? '[-] GİZLE' : '[+] GÖSTER'}
-                  </button>
-                </div>
-
-                {showTagsList && (
-                  <div className="watchlist-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px', maxHeight: '110px', overflowY: 'auto' }}>
-                    {watchlists.length === 0 ? (
-                      <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>[HİÇ ETİKET KAYDI BULUNMUYOR]</span>
-                    ) : (
-                      watchlists.map(w => (
-                        <span key={w.id} className={`wl-chip ${kwTagClass(w.keyword)}`} style={{ fontSize: '10px', display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 6px' }}>
-                          #{w.keyword.toUpperCase()}
-                          <span 
-                            onClick={() => handleDeleteWatchlist(w.id, w.keyword)}
-                            style={{ cursor: 'pointer', color: 'var(--tactical-red)', fontWeight: 'bold', marginLeft: '2px' }}
-                            title="Kaldır"
-                          >
-                            ×
-                          </span>
+                <div className="watchlist-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px', maxHeight: '110px', overflowY: 'auto' }}>
+                  {watchlists.length === 0 ? (
+                    <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>[HİÇ ETİKET KAYDI BULUNMUYOR]</span>
+                  ) : (
+                    watchlists.map(w => (
+                      <span key={w.id} className={`wl-chip ${kwTagClass(w.keyword)}`} style={{ fontSize: '10px', display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 6px' }}>
+                        #{w.keyword.toUpperCase()}
+                        <span 
+                          onClick={() => handleDeleteWatchlist(w.id, w.keyword)}
+                          style={{ cursor: 'pointer', color: 'var(--tactical-red)', fontWeight: 'bold', marginLeft: '2px' }}
+                          title="Kaldır"
+                        >
+                          ×
                         </span>
-                      ))
-                    )}
-                  </div>
-                )}
+                      </span>
+                    ))
+                  )}
+                </div>
               </div>
+            )}
+          </div>
 
-              {/* SECTION: CUSTOM WEBSITES */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', borderTop: '1px solid var(--border-subtle)', paddingTop: '14px' }}>
-                <span style={{ fontSize: '10px', color: 'var(--text-primary)', fontWeight: 'bold', fontFamily: 'Share Tech Mono', letterSpacing: '0.5px' }}>
-                  [2] TAKİP EDİLECEK WEB SİTELERİ (RSS / HTML)
-                </span>
-                
+          {/* Panel 2: Takip Edilecek Web Siteleri */}
+          <div className="tac-panel" style={{ borderColor: 'rgba(74, 222, 128, 0.25)' }}>
+            <div className="tac-panel-head" style={{ cursor: 'pointer' }} onClick={() => setShowWebsitesSection(!showWebsitesSection)}>
+              <div className="tac-panel-title">
+                <span className="ind-dot green" /> [2] TAKİP EDİLECEK WEB SİTELERİ ({websites.length})
+              </div>
+              <span className="tac-panel-tag" style={{ background: showWebsitesSection ? 'rgba(74,222,128,0.2)' : 'rgba(74,222,128,0.05)', border: '1px solid rgba(74,222,128,0.4)', color: '#4ade80', fontSize: '10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '20px', height: '20px', borderRadius: '3px', transition: 'all 0.2s ease-in-out' }}>
+                {showWebsitesSection ? '▲' : '▼'}
+              </span>
+            </div>
+            
+            {showWebsitesSection && (
+              <div className="tac-panel-body" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <form onSubmit={handleAddWebsite} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <input
                     type="text"
@@ -1974,7 +2288,6 @@ export default function Home() {
 
                 {/* OPML IMPORT */}
                 <div style={{ 
-                  marginTop: '4px', 
                   background: 'var(--bg-tertiary)', 
                   border: '1px dashed var(--border-color)', 
                   padding: '10px', 
@@ -2001,52 +2314,48 @@ export default function Home() {
                   <span style={{ fontSize: '8px', color: 'var(--text-muted)' }}>* Maksimum dosya boyutu: 5MB</span>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px', borderBottom: '1px dashed var(--border-color)', paddingBottom: '4px' }}>
-                  <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontFamily: 'Share Tech Mono' }}>TAKİPTEKİ WEB SİTELERİ ({websites.length})</span>
-                  <button 
-                    onClick={() => setShowWebsitesList(!showWebsitesList)}
-                    className="tac-btn small"
-                    style={{ fontSize: '9px', padding: '1px 6px', height: '18px', cursor: 'pointer' }}
-                  >
-                    {showWebsitesList ? '[-] GİZLE' : '[+] GÖSTER'}
-                  </button>
-                </div>
-
-                {showWebsitesList && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px', maxHeight: '150px', overflowY: 'auto', paddingRight: '4px' }}>
-                    {websites.length === 0 ? (
-                      <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>[HİÇ SİTE KAYDI BULUNMUYOR]</span>
-                    ) : (
-                      websites.map(site => (
-                        <div key={site.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 8px', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', borderRadius: '3px' }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1, marginRight: '8px' }}>
-                            <span style={{ fontSize: '11px', color: 'var(--text-primary)', fontWeight: 'bold', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {site.name || site.url}
-                            </span>
-                            <span style={{ fontSize: '9px', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {site.url}
-                            </span>
-                          </div>
-                          <button 
-                            onClick={() => handleDeleteWebsite(site.id, site.url)}
-                            style={{ background: 'none', border: 'none', color: 'var(--tactical-red)', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold', padding: '0 2px' }}
-                            title="Kaldır"
-                          >
-                            ×
-                          </button>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '150px', overflowY: 'auto', paddingRight: '4px' }}>
+                  {websites.length === 0 ? (
+                    <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>[HİÇ SİTE KAYDI BULUNMUYOR]</span>
+                  ) : (
+                    websites.map(site => (
+                      <div key={site.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 8px', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', borderRadius: '3px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1, marginRight: '8px' }}>
+                          <span style={{ fontSize: '11px', color: 'var(--text-primary)', fontWeight: 'bold', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {site.name || site.url}
+                          </span>
+                          <span style={{ fontSize: '9px', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {site.url}
+                          </span>
                         </div>
-                      ))
-                    )}
-                  </div>
-                )}
+                        <button 
+                          onClick={() => handleDeleteWebsite(site.id, site.url)}
+                          style={{ background: 'none', border: 'none', color: 'var(--tactical-red)', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold', padding: '0 2px' }}
+                          title="Kaldır"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
+            )}
+          </div>
 
-              {/* ── [4] Reddit Subreddit Management ── */}
-              <div className="tac-panel" style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '8px', borderColor: 'rgba(255, 100, 50, 0.3)' }}>
-                <span style={{ fontSize: '10px', color: 'var(--text-primary)', fontWeight: 'bold', fontFamily: 'Share Tech Mono', letterSpacing: '0.5px' }}>
-                  [4] REDDIT TOPLULUK İSTİHBARATI (SUBREDDIT&apos;LER)
-                </span>
-                
+          {/* Panel 3: Reddit Topluluk İstihbaratı */}
+          <div className="tac-panel" style={{ borderColor: 'rgba(255, 100, 50, 0.35)' }}>
+            <div className="tac-panel-head" style={{ cursor: 'pointer' }} onClick={() => setShowRedditSection(!showRedditSection)}>
+              <div className="tac-panel-title">
+                <span className="ind-dot orange" /> [3] REDDIT TOPLULUK İSTİHBARATI ({redditSubreddits.length})
+              </div>
+              <span className="tac-panel-tag" style={{ background: showRedditSection ? 'rgba(255,100,50,0.2)' : 'rgba(255,100,50,0.05)', border: '1px solid rgba(255,100,50,0.4)', color: '#ff6432', fontSize: '10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '20px', height: '20px', borderRadius: '3px', transition: 'all 0.2s ease-in-out' }}>
+                {showRedditSection ? '▲' : '▼'}
+              </span>
+            </div>
+            
+            {showRedditSection && (
+              <div className="tac-panel-body" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <form onSubmit={handleAddSubreddit} style={{ display: 'flex', gap: '6px' }}>
                   <input
                     type="text"
@@ -2062,54 +2371,48 @@ export default function Home() {
                   </button>
                 </form>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px dashed var(--border-color)', paddingBottom: '4px' }}>
-                  <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontFamily: 'Share Tech Mono' }}>TAKİPTEKİ SUBREDDİT&apos;LER ({redditSubreddits.length})</span>
-                  <button 
-                    onClick={() => setShowRedditList(!showRedditList)}
-                    className="tac-btn small"
-                    style={{ fontSize: '9px', padding: '1px 6px', height: '18px', cursor: 'pointer' }}
-                  >
-                    {showRedditList ? '[-] GİZLE' : '[+] GÖSTER'}
-                  </button>
-                </div>
-
-                {showRedditList && (
-                  <div className="watchlist-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '2px', maxHeight: '110px', overflowY: 'auto' }}>
-                    {redditSubreddits.length === 0 ? (
-                      <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>[HİÇ REDDIT TOPLULUĞU BULUNMUYOR]</span>
-                    ) : (
-                      redditSubreddits.map((sub: any) => (
-                        <span key={sub.id} className="wl-chip" style={{ borderColor: 'rgba(255, 100, 50, 0.4)', color: '#ff6432', fontSize: '10px', padding: '2px 6px', borderRadius: '3px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          r/{sub.name}
-                          <span 
-                            onClick={() => {
-                              if (window.confirm(`"r/${sub.name}" subreddit'ini silmek istediğinize emin misiniz?`)) {
-                                handleDeleteSubreddit(sub.id, sub.name);
-                              }
-                            }} 
-                            style={{ cursor: 'pointer', color: 'var(--tactical-red)', fontWeight: 'bold' }}
-                            title={`Kaldır: r/${sub.name}`}
-                          >
-                            ×
-                          </span>
+                <div className="watchlist-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '2px', maxHeight: '110px', overflowY: 'auto' }}>
+                  {redditSubreddits.length === 0 ? (
+                    <span style={{ fontSize: '10px', color: 'var(--text-dim)' }}>[HİÇ REDDIT TOPLULUĞU BULUNMUYOR]</span>
+                  ) : (
+                    redditSubreddits.map((sub: any) => (
+                      <span key={sub.id} className="wl-chip" style={{ borderColor: 'rgba(255, 100, 50, 0.4)', color: '#ff6432', fontSize: '10px', padding: '2px 6px', borderRadius: '3px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        r/{sub.name}
+                        <span 
+                          onClick={() => {
+                            if (window.confirm(`"r/${sub.name}" subreddit'ini silmek istediğinize emin misiniz?`)) {
+                              handleDeleteSubreddit(sub.id, sub.name);
+                            }
+                          }} 
+                          style={{ cursor: 'pointer', color: 'var(--tactical-red)', fontWeight: 'bold' }}
+                          title={`Kaldır: r/${sub.name}`}
+                        >
+                          ×
                         </span>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* ── [5] Telegram Configuration & Channel Management ── */}
-              <div className="tac-panel" style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '8px', borderColor: 'rgba(34, 211, 238, 0.3)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: '10px', color: 'var(--text-primary)', fontWeight: 'bold', fontFamily: 'Share Tech Mono', letterSpacing: '0.5px' }}>
-                    [5] TELEGRAM YAPILANDIRMA & KANALLAR
-                  </span>
-                  <span className={`ind-badge ${telegramStatus.authorized ? 'green' : 'red'}`} style={{ fontSize: '8px', padding: '1px 4px' }}>
-                    {telegramStatus.authorized ? 'BAĞLI' : 'YETKİSİZ'}
-                  </span>
+                      </span>
+                    ))
+                  )}
                 </div>
+              </div>
+            )}
+          </div>
 
+          {/* Panel 4: Telegram Yapılandırma & Kanallar */}
+          <div className="tac-panel" style={{ borderColor: 'rgba(34, 211, 238, 0.35)' }}>
+            <div className="tac-panel-head" style={{ cursor: 'pointer' }} onClick={() => setShowTelegramSection(!showTelegramSection)}>
+              <div className="tac-panel-title">
+                <span className="ind-dot cyan" /> [4] TELEGRAM YAPILANDIRMA & KANALLAR ({telegramChannels.length})
+              </div>
+              <span className={`ind-badge ${telegramStatus.authorized ? 'green' : 'red'}`} style={{ fontSize: '8px', padding: '1px 4px', marginRight: '8px' }}>
+                {telegramStatus.authorized ? 'BAĞLI' : 'YETKİSİZ'}
+              </span>
+              <span className="tac-panel-tag" style={{ background: showTelegramSection ? 'rgba(34,211,238,0.2)' : 'rgba(34,211,238,0.05)', border: '1px solid rgba(34,211,238,0.4)', color: 'var(--tactical-cyan)', fontSize: '10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '20px', height: '20px', borderRadius: '3px', transition: 'all 0.2s ease-in-out' }}>
+                {showTelegramSection ? '▲' : '▼'}
+              </span>
+            </div>
+            
+            {showTelegramSection && (
+              <div className="tac-panel-body" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {/* Configuration Step */}
                 {tgAuthStep === 'config' && (
                   <form onSubmit={handleConfigureTelegram} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -2206,47 +2509,579 @@ export default function Home() {
                       </button>
                     </form>
 
-                    {/* Channels List Ticker */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px dashed var(--border-color)', paddingBottom: '4px', marginTop: '2px' }}>
-                      <span style={{ fontSize: '9px', color: 'var(--text-muted)', fontFamily: 'Share Tech Mono' }}>TAKİP EDİLEN KANALLAR ({telegramChannels.length})</span>
-                      <button 
-                        onClick={() => setShowTelegramList(!showTelegramList)}
-                        className="tac-btn small"
-                        style={{ fontSize: '8px', padding: '1px 4px', height: '16px' }}
-                      >
-                        {showTelegramList ? '[-] GİZLE' : '[+] GÖSTER'}
-                      </button>
-                    </div>
-
-                    {showTelegramList && (
-                      <div className="watchlist-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxHeight: '110px', overflowY: 'auto', padding: '2px 0' }}>
-                        {telegramChannels.length === 0 ? (
-                          <span style={{ fontSize: '9px', color: 'var(--text-dim)' }}>[TAKİPTE HİÇ KANAL BULUNMUYOR]</span>
-                        ) : (
-                          telegramChannels.map((c: any) => (
-                            <span key={c.id} className="wl-chip" style={{ borderColor: 'rgba(34, 211, 238, 0.4)', color: 'var(--tactical-cyan)', fontSize: '9px', padding: '2px 5px', borderRadius: '3px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                              {c.title}
-                              <span 
-                                onClick={() => {
-                                  if (window.confirm(`"${c.title}" kanalını takipten çıkarmak istediğinize emin misiniz?`)) {
-                                    handleDeleteTelegramChannel(c.id, c.title);
-                                  }
-                                }} 
-                                style={{ cursor: 'pointer', color: 'var(--tactical-red)', fontWeight: 'bold' }}
-                                title={`Kaldır: ${c.title}`}
-                              >
-                                ×
-                              </span>
+                    <div className="watchlist-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', maxHeight: '110px', overflowY: 'auto', padding: '2px 0' }}>
+                      {telegramChannels.length === 0 ? (
+                        <span style={{ fontSize: '9px', color: 'var(--text-dim)' }}>[TAKİPTE HİÇ KANAL BULUNMUYOR]</span>
+                      ) : (
+                        telegramChannels.map((c: any) => (
+                          <span key={c.id} className="wl-chip" style={{ borderColor: 'rgba(34, 211, 238, 0.4)', color: 'var(--tactical-cyan)', fontSize: '9px', padding: '2px 5px', borderRadius: '3px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                            {c.title}
+                            <span 
+                              onClick={() => {
+                                if (window.confirm(`"${c.title}" kanalını takipten çıkarmak istediğinize emin misiniz?`)) {
+                                  handleDeleteTelegramChannel(c.id, c.title);
+                                }
+                              }} 
+                              style={{ cursor: 'pointer', color: 'var(--tactical-red)', fontWeight: 'bold' }}
+                              title={`Kaldır: ${c.title}`}
+                            >
+                              ×
                             </span>
-                          ))
-                        )}
-                      </div>
-                    )}
+                          </span>
+                        ))
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
+            )}
+          </div>
 
+          {/* Panel 5: Siber Tehdit İstihbaratı & AbuseIPDB IP reputation */}
+          <div className="tac-panel" style={{ borderColor: 'rgba(139, 92, 246, 0.35)' }}>
+            <div className="tac-panel-head" style={{ cursor: 'pointer' }} onClick={() => setShowAbuseIpSection(!showAbuseIpSection)}>
+              <div className="tac-panel-title">
+                <span className="ind-dot purple" style={{ background: '#8b5cf6' }} /> [5] SİBER TEHDİT İSTİHBARATI (ABUSEIPDB)
+              </div>
+              <span className="tac-panel-tag" style={{ background: showAbuseIpSection ? 'rgba(139,92,246,0.2)' : 'rgba(139,92,246,0.05)', border: '1px solid rgba(139,92,246,0.4)', color: '#8b5cf6', fontSize: '10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '20px', height: '20px', borderRadius: '3px', transition: 'all 0.2s ease-in-out' }}>
+                {showAbuseIpSection ? '▲' : '▼'}
+              </span>
             </div>
+            
+            {showAbuseIpSection && (
+              <div className="tac-panel-body" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <form onSubmit={(e) => { e.preventDefault(); handleSearchIpReputation(ctiIp); }} style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    type="text"
+                    placeholder="Sorgulanacak IP adresi girin (Örn: 8.8.8.8)..."
+                    value={ctiIp}
+                    onChange={e => setCtiIp(e.target.value)}
+                    className="tac-input"
+                    style={{ flex: 1, height: '26px', fontSize: '10px', padding: '2px 8px', fontFamily: 'Share Tech Mono' }}
+                  />
+                  <button type="submit" className="tac-btn small" disabled={ctiIpLoading} style={{ height: '26px', whiteSpace: 'nowrap', borderColor: '#8b5cf6', color: '#8b5cf6' }}>
+                    {ctiIpLoading ? '...' : 'SORGULA'}
+                  </button>
+                </form>
+
+                {/* AbuseIPDB Quota Tracker Badge */}
+                <div style={{ 
+                  display: 'flex', 
+                  justifyContent: 'space-between', 
+                  alignItems: 'center', 
+                  background: 'rgba(139, 92, 246, 0.08)', 
+                  border: '1px solid rgba(139, 92, 246, 0.25)', 
+                  borderRadius: '3px', 
+                  padding: '4px 8px', 
+                  fontSize: '8.5px', 
+                  fontFamily: 'Share Tech Mono', 
+                  color: '#a78bfa'
+                }}>
+                  <span>⚡ GÜNLÜK KOTA SINIRI:</span>
+                  <span style={{ fontWeight: 'bold', color: 'var(--tactical-cyan)' }}>1000 SORGULAMA / GÜN</span>
+                </div>
+
+                {ctiIpError && (
+                  <div style={{ fontSize: '10px', color: 'var(--tactical-red)', fontFamily: 'Share Tech Mono', background: 'rgba(239, 68, 68, 0.1)', padding: '6px', borderRadius: '3px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
+                    ⚠ {ctiIpError}
+                  </div>
+                )}
+
+                {ctiIpData ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '10px' }}>
+                    {/* Header */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px dashed var(--border-color)', paddingBottom: '6px' }}>
+                      <span style={{ fontSize: '11px', fontWeight: 'bold', color: 'var(--text-primary)', fontFamily: 'Share Tech Mono' }}>
+                        🔒 {ctiIpData.ip}
+                      </span>
+                      <span style={{ 
+                        fontSize: '9px', 
+                        fontWeight: 'bold', 
+                        padding: '2px 6px', 
+                        borderRadius: '3px',
+                        fontFamily: 'Share Tech Mono',
+                        background: ctiIpData.threat_category === 'CLEAN' ? 'rgba(74, 222, 128, 0.15)' : ctiIpData.threat_category === 'SUSPICIOUS' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                        border: `1px solid ${ctiIpData.threat_category === 'CLEAN' ? 'rgba(74, 222, 128, 0.4)' : ctiIpData.threat_category === 'SUSPICIOUS' ? 'rgba(245, 158, 11, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`,
+                        color: ctiIpData.threat_category === 'CLEAN' ? 'var(--tactical-green)' : ctiIpData.threat_category === 'SUSPICIOUS' ? 'var(--tactical-amber)' : 'var(--tactical-red)'
+                      }}>
+                        {ctiIpData.threat_category === 'CLEAN' ? 'TEMİZ IP' : ctiIpData.threat_category === 'SUSPICIOUS' ? 'ŞÜPHELİ IP' : 'KRİTİK ZARARLI IP'}
+                      </span>
+                    </div>
+
+                    {/* Threat Score Bar */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', background: 'rgba(0,0,0,0.2)', padding: '6px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.03)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8px', color: 'var(--text-muted)' }}>
+                        <span>KÖTÜYE KULLANIM GÜVEN SKORU (ABUSE SCORE)</span>
+                        <span style={{ fontWeight: 'bold', color: ctiIpData.abuse_score >= 50 ? 'var(--tactical-red)' : ctiIpData.abuse_score >= 15 ? 'var(--tactical-amber)' : 'var(--tactical-green)' }}>
+                          %{ctiIpData.abuse_score}
+                        </span>
+                      </div>
+                      <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
+                        <div style={{ 
+                          width: `${ctiIpData.abuse_score}%`, 
+                          height: '100%', 
+                          background: ctiIpData.abuse_score >= 50 ? 'linear-gradient(90deg, #ef4444, #b91c1c)' : ctiIpData.abuse_score >= 15 ? 'linear-gradient(90deg, #f59e0b, #d97706)' : 'linear-gradient(90deg, #10b981, #059669)',
+                          borderRadius: '3px',
+                          boxShadow: ctiIpData.abuse_score >= 15 ? `0 0 8px ${ctiIpData.abuse_score >= 50 ? '#ef4444' : '#f59e0b'}` : 'none'
+                        }} />
+                      </div>
+                    </div>
+
+                    {/* Metadata Grid */}
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.02)', padding: '5px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <span style={{ fontSize: '7px', color: 'var(--text-muted)' }}>ISS / OPERATÖR</span>
+                        <span style={{ fontSize: '10px', fontWeight: 'bold', color: 'var(--text-primary)', fontFamily: 'Share Tech Mono', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ctiIpData.isp}>
+                          {ctiIpData.isp}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.02)', padding: '5px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <span style={{ fontSize: '7px', color: 'var(--text-muted)' }}>ÜLKE KODU / ALAN ADI</span>
+                        <span style={{ fontSize: '10px', fontWeight: 'bold', color: 'var(--tactical-cyan)', fontFamily: 'Share Tech Mono', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ctiIpData.domain ? `${ctiIpData.country} (${ctiIpData.domain})` : ctiIpData.country}>
+                          🌍 {ctiIpData.country} {ctiIpData.domain ? `// ${ctiIpData.domain}` : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.02)', padding: '5px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <span style={{ fontSize: '7px', color: 'var(--text-muted)' }}>TOPLAM RAPOR</span>
+                        <span style={{ fontSize: '10px', fontWeight: 'bold', color: 'var(--tactical-amber)', fontFamily: 'Share Tech Mono' }}>
+                          🚨 {ctiIpData.total_reports} Kez
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.02)', padding: '5px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <span style={{ fontSize: '7px', color: 'var(--text-muted)' }}>KULLANIM TİPİ</span>
+                        <span style={{ fontSize: '10px', fontWeight: 'bold', color: 'var(--text-secondary)', fontFamily: 'Share Tech Mono', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={ctiIpData.usage_type}>
+                          {ctiIpData.usage_type}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Threat Reason */}
+                    <div style={{ background: ctiIpData.threat_category === 'CLEAN' ? 'rgba(74, 222, 128, 0.08)' : ctiIpData.threat_category === 'SUSPICIOUS' ? 'rgba(245, 158, 11, 0.08)' : 'rgba(239, 68, 68, 0.08)', border: `1px solid ${ctiIpData.threat_category === 'CLEAN' ? 'rgba(74, 222, 128, 0.2)' : ctiIpData.threat_category === 'SUSPICIOUS' ? 'rgba(245, 158, 11, 0.2)' : 'rgba(239, 68, 68, 0.2)'}`, padding: '6px', borderRadius: '3px' }}>
+                      <div style={{ fontSize: '8px', fontWeight: 'bold', color: 'var(--text-primary)', marginBottom: '2px' }}>
+                        📝 TEHDİT DEĞERLENDİRMESİ VE GÖZLEM:
+                      </div>
+                      <p style={{ fontSize: '8.5px', color: 'var(--text-muted)', margin: 0, lineHeight: '1.3' }}>
+                        {ctiIpData.threat_reason}
+                      </p>
+                    </div>
+
+                    {/* Cache alert */}
+                    <div style={{ fontSize: '7px', color: 'var(--text-dim)', textAlign: 'right', fontFamily: 'Share Tech Mono' }}>
+                      *SORGULAMA SONUÇLARI 15 DAKİKA BELLEKTE TUTULUR
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '10px', color: 'var(--text-dim)', textAlign: 'center', padding: '10px 0', fontFamily: 'Share Tech Mono', background: 'rgba(255,255,255,0.01)', border: '1px dashed var(--border-color)', borderRadius: '3px' }}>
+                    [SORGULANACAK IP ADRESİNİ YAZIN VEYA AKIŞTAKİ IP LİNKLERİNE TIKLAYIN]
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Panel 6: VirusTotal Zararlı Analizi & CTI Lookups */}
+          <div className="tac-panel" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+            <div className="tac-panel-head" style={{ cursor: 'pointer' }} onClick={() => setShowVtSection(!showVtSection)}>
+              <div className="tac-panel-title">
+                <span className="ind-dot red" style={{ background: '#ef4444' }} /> [6] VİRÜSTOTAL ZARARLI ANALİZİ (VIRUSTOTAL)
+              </div>
+              <span className="tac-panel-tag" style={{ background: showVtSection ? 'rgba(239,68,68,0.2)' : 'rgba(239,68,68,0.05)', border: '1px solid rgba(239,68,68,0.4)', color: '#ef4444', fontSize: '10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '20px', height: '20px', borderRadius: '3px', transition: 'all 0.2s ease-in-out' }}>
+                {showVtSection ? '▲' : '▼'}
+              </span>
+            </div>
+            
+            {showVtSection && (
+              <div className="tac-panel-body" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {/* Search Type Selector Tabs */}
+                <div style={{ display: 'flex', gap: '4px', marginBottom: '2px' }}>
+                  {(['domain', 'url', 'hash'] as const).map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => {
+                        setVtSearchType(type);
+                        setVtQuery('');
+                        setVtData(null);
+                        setVtError(null);
+                      }}
+                      style={{
+                        flex: 1,
+                        fontSize: '9px',
+                        fontFamily: 'Share Tech Mono',
+                        padding: '3px 0',
+                        background: vtSearchType === type ? 'rgba(239, 68, 68, 0.2)' : 'rgba(239, 68, 68, 0.03)',
+                        border: `1px solid ${vtSearchType === type ? 'rgba(239, 68, 68, 0.7)' : 'rgba(239, 68, 68, 0.15)'}`,
+                        color: vtSearchType === type ? '#f87171' : 'var(--text-muted)',
+                        cursor: 'pointer',
+                        borderRadius: '3px',
+                        textTransform: 'uppercase',
+                        fontWeight: 'bold',
+                        transition: 'all 0.2s ease'
+                      }}
+                    >
+                      {type === 'domain' ? '🌐 DOMAIN' : type === 'url' ? '🔗 URL/LINK' : '🔑 HASH'}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Form Input */}
+                <form onSubmit={(e) => { e.preventDefault(); handleSearchVt(vtSearchType, vtQuery); }} style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    type="text"
+                    placeholder={
+                      vtSearchType === 'domain' ? 'Alan adı girin (Örn: google.com)...' :
+                      vtSearchType === 'url' ? 'URL adresi girin (Örn: http://...)...' :
+                      'MD5/SHA1/SHA256 hash girin (Örn: 44d88612...)...'
+                    }
+                    value={vtQuery}
+                    onChange={e => setVtQuery(e.target.value)}
+                    className="tac-input"
+                    style={{ flex: 1, height: '26px', fontSize: '10px', padding: '2px 8px', fontFamily: 'Share Tech Mono' }}
+                  />
+                  <button type="submit" className="tac-btn small" disabled={vtLoading} style={{ height: '26px', whiteSpace: 'nowrap', borderColor: '#ef4444', color: '#ef4444' }}>
+                    {vtLoading ? '...' : 'SORGULA'}
+                  </button>
+                </form>
+
+                {/* VirusTotal Quota tracker */}
+                <div style={{ 
+                  display: 'flex', 
+                  justifyContent: 'space-between', 
+                  alignItems: 'center', 
+                  background: 'rgba(239, 68, 68, 0.08)', 
+                  border: '1px solid rgba(239, 68, 68, 0.25)', 
+                  borderRadius: '3px', 
+                  padding: '4px 8px', 
+                  fontSize: '8.5px', 
+                  fontFamily: 'Share Tech Mono', 
+                  color: '#f87171'
+                }}>
+                  <span>⚡ GÜNLÜK VT KOTA SINIRI:</span>
+                  <span style={{ fontWeight: 'bold', color: 'var(--tactical-cyan)' }}>500 SORGULAMA / GÜN</span>
+                </div>
+
+                {vtError && (
+                  <div style={{ fontSize: '10px', color: 'var(--tactical-red)', fontFamily: 'Share Tech Mono', background: 'rgba(239, 68, 68, 0.1)', padding: '6px', borderRadius: '3px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
+                    ⚠ {vtError}
+                  </div>
+                )}
+
+                {vtData ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '10px' }}>
+                    {/* Header */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px dashed var(--border-color)', paddingBottom: '6px' }}>
+                      <span style={{ fontSize: '10px', fontWeight: 'bold', color: 'var(--text-primary)', fontFamily: 'Share Tech Mono', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={vtData.target}>
+                        🎯 {vtData.target}
+                      </span>
+                      <span style={{ 
+                        fontSize: '9px', 
+                        fontWeight: 'bold', 
+                        padding: '2px 6px', 
+                        borderRadius: '3px',
+                        fontFamily: 'Share Tech Mono',
+                        background: vtData.threat_category === 'CLEAN' ? 'rgba(74, 222, 128, 0.15)' : vtData.threat_category === 'SUSPICIOUS' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                        border: `1px solid ${vtData.threat_category === 'CLEAN' ? 'rgba(74, 222, 128, 0.4)' : vtData.threat_category === 'SUSPICIOUS' ? 'rgba(245, 158, 11, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`,
+                        color: vtData.threat_category === 'CLEAN' ? 'var(--tactical-green)' : vtData.threat_category === 'SUSPICIOUS' ? 'var(--tactical-amber)' : 'var(--tactical-red)'
+                      }}>
+                        {vtData.threat_category === 'CLEAN' ? 'GÜVENLİ' : vtData.threat_category === 'SUSPICIOUS' ? 'ŞÜPHELİ' : 'ZARARLI İÇERİK'}
+                      </span>
+                    </div>
+
+                    {/* Risk Engine Bar */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', background: 'rgba(0,0,0,0.2)', padding: '6px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.03)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8px', color: 'var(--text-muted)' }}>
+                        <span>ZARARLI BULAN MOTOR ORANI</span>
+                        <span style={{ fontWeight: 'bold', color: vtData.malicious >= 3 ? 'var(--tactical-red)' : vtData.malicious >= 1 ? 'var(--tactical-amber)' : 'var(--tactical-green)' }}>
+                          🚨 {vtData.malicious} / {vtData.malicious + vtData.suspicious + vtData.harmless + vtData.undetected} Motor
+                        </span>
+                      </div>
+                      <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
+                        <div style={{ 
+                          width: `${Math.min(100, ((vtData.malicious / (vtData.malicious + vtData.suspicious + vtData.harmless || 70)) * 100) || 0)}%`, 
+                          height: '100%', 
+                          background: vtData.malicious >= 3 ? 'linear-gradient(90deg, #ef4444, #b91c1c)' : vtData.malicious >= 1 ? 'linear-gradient(90deg, #f59e0b, #d97706)' : 'linear-gradient(90deg, #10b981, #059669)',
+                          borderRadius: '3px',
+                          boxShadow: vtData.malicious >= 3 ? '0 0 8px #ef4444' : 'none'
+                        }} />
+                      </div>
+                    </div>
+
+                    {/* Metadata Grid depending on type */}
+                    {vtData.type === 'domain' && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.02)', padding: '5px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                          <span style={{ fontSize: '7px', color: 'var(--text-muted)' }}>REGISTRAR</span>
+                          <span style={{ fontSize: '10px', fontWeight: 'bold', color: 'var(--text-primary)', fontFamily: 'Share Tech Mono', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={vtData.registrar}>
+                            {vtData.registrar}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.02)', padding: '5px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                          <span style={{ fontSize: '7px', color: 'var(--text-muted)' }}>OLUŞTURULMA TARİHİ</span>
+                          <span style={{ fontSize: '10px', fontWeight: 'bold', color: 'var(--tactical-cyan)', fontFamily: 'Share Tech Mono' }}>
+                            📅 {vtData.creation_date}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {vtData.type === 'url' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.02)', padding: '5px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        <span style={{ fontSize: '7px', color: 'var(--text-muted)' }}>SAYFA BAŞLIĞI (PAGE TITLE)</span>
+                        <span style={{ fontSize: '9.5px', fontWeight: 'bold', color: 'var(--text-primary)', fontFamily: 'Share Tech Mono', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={vtData.title}>
+                          📄 {vtData.title}
+                        </span>
+                      </div>
+                    )}
+
+                    {vtData.type === 'hash' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.02)', padding: '5px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                            <span style={{ fontSize: '7px', color: 'var(--text-muted)' }}>DOSYA BOYUTU</span>
+                            <span style={{ fontSize: '10px', fontWeight: 'bold', color: 'var(--tactical-cyan)', fontFamily: 'Share Tech Mono' }}>
+                              ⚖️ {(vtData.size / 1024).toFixed(1)} KB
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.02)', padding: '5px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                            <span style={{ fontSize: '7px', color: 'var(--text-muted)' }}>DOSYA TÜRÜ</span>
+                            <span style={{ fontSize: '9.5px', fontWeight: 'bold', color: 'var(--text-secondary)', fontFamily: 'Share Tech Mono', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={vtData.file_type}>
+                              ⚙️ {vtData.file_type}
+                            </span>
+                          </div>
+                        </div>
+                        <div style={{ background: 'rgba(255,255,255,0.01)', padding: '5px', borderRadius: '3px', border: '1px dashed rgba(255,255,255,0.05)', fontSize: '8.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={vtData.name}>
+                          <span style={{ color: 'var(--text-muted)' }}>DOSYA ADI:</span> <span style={{ fontFamily: 'Share Tech Mono', fontWeight: 'bold', color: 'var(--text-primary)' }}>{vtData.name}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Categories list if present */}
+                    {vtData.categories && vtData.categories.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px', background: 'rgba(0,0,0,0.1)', padding: '5px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.03)' }}>
+                        <div style={{ fontSize: '7px', color: 'var(--text-muted)', width: '100%', marginBottom: '2px', fontWeight: 'bold' }}>
+                          🏷️ GÜVENLİK KATEGORİ ETİKETLERİ:
+                        </div>
+                        {vtData.categories.slice(0, 5).map((cat: string, idx: number) => (
+                          <span key={idx} style={{ fontSize: '7.5px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', color: '#f87171', padding: '1px 3px', borderRadius: '2px', fontFamily: 'Share Tech Mono' }}>
+                            {cat}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Threat Reason */}
+                    <div style={{ background: vtData.threat_category === 'CLEAN' ? 'rgba(74, 222, 128, 0.08)' : vtData.threat_category === 'SUSPICIOUS' ? 'rgba(245, 158, 11, 0.08)' : 'rgba(239, 68, 68, 0.08)', border: `1px solid ${vtData.threat_category === 'CLEAN' ? 'rgba(74, 222, 128, 0.2)' : vtData.threat_category === 'SUSPICIOUS' ? 'rgba(245, 158, 11, 0.2)' : 'rgba(239, 68, 68, 0.2)'}`, padding: '6px', borderRadius: '3px' }}>
+                      <div style={{ fontSize: '8px', fontWeight: 'bold', color: 'var(--text-primary)', marginBottom: '2px' }}>
+                        📝 CTI TEHDİT DEĞERLENDİRMESİ:
+                      </div>
+                      <p style={{ fontSize: '8.5px', color: 'var(--text-muted)', margin: 0, lineHeight: '1.3' }}>
+                        {vtData.threat_reason}
+                      </p>
+                    </div>
+
+                    {/* Cache alert */}
+                    <div style={{ fontSize: '7px', color: 'var(--text-dim)', textAlign: 'right', fontFamily: 'Share Tech Mono' }}>
+                      *SORGULAMA SONUÇLARI 15 DAKİKA BELLEKTE TUTULUR
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '10px', color: 'var(--text-dim)', textAlign: 'center', padding: '10px 0', fontFamily: 'Share Tech Mono', background: 'rgba(255,255,255,0.01)', border: '1px dashed var(--border-color)', borderRadius: '3px' }}>
+                    [ARANACAK VARLIĞI SEÇİP SORGULAYIN VEYA AKIŞTAKİ BAĞLANTILARA/HASH'LERE TIKLAYIN]
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Spacing & Visual separator for standalone Meteorological panel */}
+          <div style={{ margin: '12px 0', borderTop: '1px dashed rgba(255,255,255,0.06)' }} />
+
+          {/* Standing standalone Meteorological panel in a gray dim container */}
+          <div 
+            className="tac-panel" 
+            style={{ 
+              borderColor: 'rgba(255, 255, 255, 0.18)', 
+              background: 'rgba(24, 24, 27, 0.95)', 
+              boxShadow: '0 8px 32px rgba(0, 0, 0, 0.5), inset 0 0 12px rgba(255, 255, 255, 0.05)',
+              opacity: 1
+            }}
+          >
+            <div 
+              className="tac-panel-head" 
+              style={{ 
+                background: 'rgba(255, 255, 255, 0.03)', 
+                borderBottom: showWeatherSection ? '1px solid rgba(255, 255, 255, 0.12)' : 'none',
+                padding: '10px 14px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center'
+              }}
+            >
+              <div className="tac-panel-title" style={{ color: 'rgba(255, 255, 255, 0.55)', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '8px', fontFamily: 'Share Tech Mono' }}>
+                <span className="ind-dot" style={{ background: 'rgba(255, 255, 255, 0.3)', boxShadow: 'none' }} />
+                ☁ METEOROLOJİK ANALİZ (OPENWEATHER)
+              </div>
+              
+              <button 
+                type="button"
+                onClick={() => setShowWeatherSection(!showWeatherSection)}
+                style={{
+                  background: 'rgba(255, 255, 255, 0.04)',
+                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  borderRadius: '3px',
+                  color: 'rgba(255, 255, 255, 0.45)',
+                  fontSize: '8.5px',
+                  padding: '2px 8px',
+                  cursor: 'pointer',
+                  fontFamily: 'Share Tech Mono',
+                  letterSpacing: '0.5px',
+                  transition: 'all 0.2s ease'
+                }}
+              >
+                {showWeatherSection ? '[ GİZLE ]' : '[ GÖSTER ]'}
+              </button>
+            </div>
+            
+            {showWeatherSection && (
+              <div className="tac-panel-body" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <form onSubmit={(e) => { e.preventDefault(); handleSearchWeather(weatherCity); }} style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    type="text"
+                    placeholder="Şehir adı girin (Örn: Ankara, Hatay)..."
+                    value={weatherCity}
+                    onChange={e => setWeatherCity(e.target.value)}
+                    className="tac-input"
+                    style={{ 
+                      flex: 1, 
+                      height: '26px', 
+                      fontSize: '10px', 
+                      padding: '2px 8px', 
+                      fontFamily: 'Share Tech Mono',
+                      background: 'rgba(255, 255, 255, 0.01)',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      color: 'rgba(255, 255, 255, 0.7)'
+                    }}
+                  />
+                  <button 
+                    type="submit" 
+                    className="tac-btn small" 
+                    disabled={weatherLoading} 
+                    style={{ 
+                      height: '26px', 
+                      whiteSpace: 'nowrap', 
+                      borderColor: 'rgba(255, 255, 255, 0.25)', 
+                      color: 'rgba(255, 255, 255, 0.6)',
+                      background: 'rgba(255, 255, 255, 0.02)'
+                    }}
+                  >
+                    {weatherLoading ? '...' : 'SORGULA'}
+                  </button>
+                </form>
+
+                {weatherError && (
+                  <div style={{ fontSize: '10px', color: 'rgba(239, 68, 68, 0.7)', fontFamily: 'Share Tech Mono', background: 'rgba(239, 68, 68, 0.05)', padding: '6px', borderRadius: '3px', border: '1px solid rgba(239, 68, 68, 0.15)' }}>
+                    ⚠ {weatherError}
+                  </div>
+                )}
+
+                {weatherData ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: 'rgba(255, 255, 255, 0.02)', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: '4px', padding: '10px' }}>
+                    {/* Header */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px dashed rgba(255, 255, 255, 0.12)', paddingBottom: '6px' }}>
+                      <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#ffffff', fontFamily: 'Share Tech Mono' }}>
+                        🌐 {weatherData.city.toUpperCase()}, {weatherData.country}
+                      </span>
+                      {weatherData.icon && (
+                        <img 
+                          src={`https://openweathermap.org/img/wn/${weatherData.icon}@2x.png`} 
+                          alt="Hava Durumu" 
+                          style={{ width: '28px', height: '28px', margin: '-6px 0', opacity: 0.8 }}
+                        />
+                      )}
+                    </div>
+
+                    {/* Temperature Row */}
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.04)', padding: '6px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <span style={{ fontSize: '7.5px', color: 'rgba(255,255,255,0.5)' }}>SICAKLIK / HİSSEDİLEN</span>
+                        <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#ffffff', fontFamily: 'Share Tech Mono' }}>
+                          {weatherData.temp}°C / {weatherData.feels_like}°C
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.04)', padding: '6px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <span style={{ fontSize: '7.5px', color: 'rgba(255,255,255,0.5)' }}>NEM ORANI</span>
+                        <span style={{ fontSize: '12px', fontWeight: 'bold', color: '#ffffff', fontFamily: 'Share Tech Mono' }}>
+                          %{weatherData.humidity}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Wind and Visibility */}
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.04)', padding: '6px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <span style={{ fontSize: '7.5px', color: 'rgba(255,255,255,0.5)' }}>RÜZGAR (HIZ / YÖN)</span>
+                        <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#ffffff', fontFamily: 'Share Tech Mono' }}>
+                          {weatherData.wind_kmh} km/sa ({weatherData.wind_deg}°)
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', background: 'rgba(255,255,255,0.04)', padding: '6px', borderRadius: '3px', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <span style={{ fontSize: '7.5px', color: 'rgba(255,255,255,0.5)' }}>GÖRÜŞ MESAFESİ</span>
+                        <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#ffffff', fontFamily: 'Share Tech Mono' }}>
+                          {weatherData.visibility_km} km ({weatherData.visibility_status === 'HIGH' ? 'AÇIK' : weatherData.visibility_status === 'MEDIUM' ? 'ORTA' : 'DÜŞÜK'})
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Condition Description */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', background: 'rgba(255,255,255,0.02)', padding: '5px 8px', borderRadius: '3px', border: '1px dashed rgba(255,255,255,0.1)' }}>
+                      <span style={{ color: 'rgba(255,255,255,0.5)' }}>DURUM DETAYI:</span>
+                      <span style={{ fontWeight: 'bold', color: '#ffffff', fontFamily: 'Share Tech Mono' }}>{weatherData.description}</span>
+                    </div>
+
+                    {/* Taktiksel Operasyonel Değerlendirme Modülü */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px dashed rgba(255, 255, 255, 0.1)', paddingTop: '8px', marginTop: '4px' }}>
+                      <span style={{ fontSize: '9px', fontWeight: 'bold', color: 'rgba(255, 255, 255, 0.7)', fontFamily: 'Share Tech Mono', display: 'block' }}>
+                        🛡️ OPERASYONEL METEOROLOJİK DEĞERLENDİRME:
+                      </span>
+                      
+                      {/* UAV Flight */}
+                      <div style={{ background: weatherData.tactical_assessment.uav_suitability.status === 'OPTIMAL' ? 'rgba(74, 222, 128, 0.08)' : weatherData.tactical_assessment.uav_suitability.status === 'CAUTION' ? 'rgba(245, 158, 11, 0.08)' : 'rgba(239, 68, 68, 0.08)', border: `1px solid ${weatherData.tactical_assessment.uav_suitability.status === 'OPTIMAL' ? 'rgba(74, 222, 128, 0.25)' : weatherData.tactical_assessment.uav_suitability.status === 'CAUTION' ? 'rgba(245, 158, 11, 0.25)' : 'rgba(239, 68, 68, 0.25)'}`, padding: '6px', borderRadius: '3px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', fontWeight: 'bold', marginBottom: '2px' }}>
+                          <span style={{ color: 'rgba(255,255,255,0.85)' }}>🚁 İHA/SİHA UÇUŞ UYGUNLUĞU:</span>
+                          <span style={{ color: weatherData.tactical_assessment.uav_suitability.status === 'OPTIMAL' ? 'rgb(74, 222, 128)' : weatherData.tactical_assessment.uav_suitability.status === 'CAUTION' ? 'rgb(245, 158, 11)' : 'rgb(239, 68, 68)' }}>
+                            {weatherData.tactical_assessment.uav_suitability.status === 'OPTIMAL' ? 'UYGUN' : weatherData.tactical_assessment.uav_suitability.status === 'CAUTION' ? 'KISITLI' : 'KRİTİK'}
+                          </span>
+                        </div>
+                        <p style={{ fontSize: '8px', color: 'rgba(255,255,255,0.6)', margin: 0, lineHeight: '1.2' }}>
+                          {weatherData.tactical_assessment.uav_suitability.reason}
+                        </p>
+                      </div>
+
+                      {/* Wildfire */}
+                      <div style={{ background: weatherData.tactical_assessment.wildfire_risk.status === 'LOW' ? 'rgba(74, 222, 128, 0.08)' : weatherData.tactical_assessment.wildfire_risk.status === 'MEDIUM' ? 'rgba(245, 158, 11, 0.08)' : 'rgba(239, 68, 68, 0.08)', border: `1px solid ${weatherData.tactical_assessment.wildfire_risk.status === 'LOW' ? 'rgba(74, 222, 128, 0.25)' : weatherData.tactical_assessment.wildfire_risk.status === 'MEDIUM' ? 'rgba(245, 158, 11, 0.25)' : 'rgba(239, 68, 68, 0.25)'}`, padding: '6px', borderRadius: '3px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', fontWeight: 'bold', marginBottom: '2px' }}>
+                          <span style={{ color: 'rgba(255,255,255,0.85)' }}>🔥 YANGIN YAYILIM RİSKİ:</span>
+                          <span style={{ color: weatherData.tactical_assessment.wildfire_risk.status === 'LOW' ? 'rgb(74, 222, 128)' : weatherData.tactical_assessment.wildfire_risk.status === 'MEDIUM' ? 'rgb(245, 158, 11)' : 'rgb(239, 68, 68)' }}>
+                            {weatherData.tactical_assessment.wildfire_risk.status === 'LOW' ? 'DÜŞÜK' : weatherData.tactical_assessment.wildfire_risk.status === 'MEDIUM' ? 'ORTA' : 'KRİTİK'}
+                          </span>
+                        </div>
+                        <p style={{ fontSize: '8px', color: 'rgba(255,255,255,0.6)', margin: 0, lineHeight: '1.2' }}>
+                          {weatherData.tactical_assessment.wildfire_risk.reason}
+                        </p>
+                      </div>
+
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '9px', color: 'rgba(255,255,255,0.3)', textAlign: 'center', padding: '10px 0', fontFamily: 'Share Tech Mono', background: 'rgba(255,255,255,0.005)', border: '1px dashed rgba(255,255,255,0.05)', borderRadius: '3px' }}>
+                    [ŞEHİR TESPİT EDİLİYOR VEYA LOKASYON ANALİZİ YAPILIYOR...]
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -2549,7 +3384,7 @@ export default function Home() {
 
                           {/* Article Text Content */}
                           <div style={{ fontSize: '13px', color: 'var(--text-primary)', lineHeight: '1.45', wordBreak: 'break-word' }}>
-                            {t.tweet_text}
+                            {renderTextWithIpLinks(t.tweet_text)}
                           </div>
 
                           {/* Telegram Media inside Unified Feed */}
@@ -2950,7 +3785,7 @@ export default function Home() {
 
                               {/* Text Body */}
                               <div style={{ fontSize: '12px', color: isDeleted ? 'var(--tactical-red)' : 'var(--text-primary)', lineHeight: '1.4', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                                {msg.text ? msg.text : <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>[GÖRSEL / MEDYA PAYLAŞIMI]</span>}
+                                {msg.text ? renderTextWithIpLinks(msg.text) : <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>[GÖRSEL / MEDYA PAYLAŞIMI]</span>}
                               </div>
 
                               {/* Media List rendering */}
@@ -3410,6 +4245,44 @@ export default function Home() {
                 </div>
               </div>
 
+              {/* Taktiksel Meteoroloji Bilgisi */}
+              {modalWeather && (
+                <div style={{ 
+                  background: 'rgba(168, 85, 247, 0.05)', 
+                  border: '1px solid rgba(168, 85, 247, 0.2)', 
+                  borderRadius: '4px', 
+                  padding: '8px 12px', 
+                  marginTop: '10px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center'
+                }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                    <span style={{ fontSize: '8px', color: '#a855f7', fontWeight: 'bold', fontFamily: 'Share Tech Mono' }}>
+                      📡 OLAY BÖLGESİ METEOROLOJİK DURUM & OPERASYON ANALİZİ:
+                    </span>
+                    <span style={{ fontSize: '11px', color: 'var(--text-primary)', fontFamily: 'Share Tech Mono', fontWeight: 'bold' }}>
+                      {modalWeather.city.toUpperCase()}: {modalWeather.temp}°C — {modalWeather.description} (Nem: %{modalWeather.humidity})
+                    </span>
+                    <span style={{ fontSize: '9px', color: modalWeather.tactical_assessment.uav_suitability.status === 'OPTIMAL' ? 'var(--tactical-green)' : modalWeather.tactical_assessment.uav_suitability.status === 'CAUTION' ? 'var(--tactical-amber)' : 'var(--tactical-red)', fontFamily: 'Share Tech Mono' }}>
+                      🚁 İHA UÇUŞ UYGUNLUĞU: {modalWeather.tactical_assessment.uav_suitability.reason}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
+                    {modalWeather.icon && (
+                      <img 
+                        src={`https://openweathermap.org/img/wn/${modalWeather.icon}@2x.png`} 
+                        alt="Hava Durumu" 
+                        style={{ width: '28px', height: '28px' }}
+                      />
+                    )}
+                    <span style={{ fontSize: '9px', color: 'var(--tactical-green)', fontFamily: 'Share Tech Mono' }}>
+                      💨 {modalWeather.wind_kmh} km/sa
+                    </span>
+                  </div>
+                </div>
+              )}
+
               <div className="briefing-tweets-header">
                 <span>İLGİLİ İSTİHBARAT VERİLERİ VE TWEETLER ({eventTweets.length})</span>
                 {isLoadingEventTweets && <span style={{ color: 'var(--tactical-amber)' }}>VERİ RAPORU OLUŞTURULUYOR...</span>}
@@ -3434,7 +4307,7 @@ export default function Home() {
                           </span>
                         </div>
                         <div className="popup-threat-text" style={{ fontSize: '12px', color: 'var(--text-primary)' }}>
-                          {t.tweet_text}
+                          {renderTextWithIpLinks(t.tweet_text)}
                         </div>
                         {t.tweet_url && (
                           <div style={{ marginTop: '4px' }}>

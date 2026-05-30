@@ -142,6 +142,32 @@ class TelegramConsumer:
             db.refresh(new_msg)
             logger.info(f"Ingested and saved new Telegram message {message_id} from {payload.get('channel_title')}. Risk score: {threat_score}%")
 
+            # 3.5. AbuseIPDB Automatic IP reputation check
+            try:
+                from main import check_text_for_ips_and_generate_alerts
+                check_text_for_ips_and_generate_alerts(
+                    db, 
+                    text, 
+                    source_type="Telegram", 
+                    source_id=payload.get("channel_title") or str(channel_id), 
+                    location=city
+                )
+            except Exception as ip_err:
+                logger.error(f"AbuseIPDB automatic check failed for Telegram: {ip_err}")
+
+            # 3.6. VirusTotal Automatic URL/Domain/Hash threat check
+            try:
+                from main import check_text_for_vt_threats_and_generate_alerts
+                check_text_for_vt_threats_and_generate_alerts(
+                    db,
+                    text,
+                    source_type="Telegram",
+                    source_id=payload.get("channel_title") or str(channel_id),
+                    location=city
+                )
+            except Exception as vt_err:
+                logger.error(f"VirusTotal automatic check failed for Telegram: {vt_err}")
+
             # 4. Real-time broadcast to WebSockets
             ws_payload = {
                 "event": "new_message",

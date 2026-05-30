@@ -35,6 +35,10 @@ services:
       TWITTER_USERNAME: ${TWITTER_USERNAME}
       TWITTER_PASSWORD: ${TWITTER_PASSWORD}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY}
+      ABUSEIPDB_API_KEY: ${ABUSEIPDB_API_KEY}
+      VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY}
+
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

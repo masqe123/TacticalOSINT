@@ -1381,6 +1381,194 @@ def perform_scrape(q: str, limit: int = 15, db: Session = None, keywords: list =
 
 
 
+def check_text_for_ips_and_generate_alerts(db: Session, text: str, source_type: str, source_id: str | int, location: str | None = None):
+    import re
+    import os
+    import httpx
+    
+    # regex to extract IPv4 addresses
+    ip_pattern = r'\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b'
+    ips = re.findall(ip_pattern, text)
+    if not ips:
+        return
+        
+    api_key = os.getenv("ABUSEIPDB_API_KEY")
+    if not api_key:
+        return
+        
+    unique_ips = list(set(ips))
+    for ip in unique_ips:
+        # Skip local/private IPs
+        if ip.startswith("127.") or ip.startswith("10.") or ip.startswith("192.168.") or ip.startswith("169.254."):
+            continue
+        if ip.startswith("172."):
+            try:
+                parts = [int(p) for p in ip.split(".")]
+                if len(parts) == 4 and 16 <= parts[1] <= 31:
+                    continue
+            except Exception:
+                pass
+                
+        # Query AbuseIPDB
+        url = "https://api.abuseipdb.com/api/v2/check"
+        headers = {
+            "Key": api_key,
+            "Accept": "application/json"
+        }
+        params = {
+            "ipAddress": ip,
+            "maxAgeInDays": "90",
+            "verbose": ""
+        }
+        
+        try:
+            with httpx.Client(timeout=5.0) as client:
+                response = client.get(url, headers=headers, params=params)
+                if response.status_code == 200:
+                    res_data = response.json().get("data", {})
+                    score = res_data.get("abuseConfidenceScore", 0)
+                    country = res_data.get("countryCode", "Bilinmiyor")
+                    isp = res_data.get("isp", "Bilinmeyen ISP")
+                    total_reports = res_data.get("totalReports", 0)
+                    
+                    if score >= 25:
+                        severity = "medium"
+                        if score >= 75:
+                            severity = "critical"
+                        elif score >= 50:
+                            severity = "high"
+                            
+                        # Avoid duplicates
+                        existing = db.query(Alert).filter(
+                            Alert.rule_type == "suspicious_ip",
+                            Alert.title.like(f"%{ip}%")
+                        ).first()
+                        
+                        if not existing:
+                            msg_source = f"@{source_id}" if source_type == "Twitter" else f"Telegram Kanalı: {source_id}"
+                            alert = Alert(
+                                rule_type="suspicious_ip",
+                                severity=severity,
+                                title=f"Şüpheli IP Tespit Edildi: {ip} (%{score})",
+                                message=f"Tehdit akışında şüpheli IP adresi tespit edildi!\nIP: {ip}\nISP: {isp}\nÜlke: {country}\nAbuse Confidence Puanı: %{score}\nToplam Bildirim: {total_reports}\nKaynak: {source_type} ({msg_source})\nMetin: {text[:120]}...",
+                                location=location or country,
+                                tweet_id=source_id if source_type == "Twitter" and isinstance(source_id, int) else None,
+                                status="active"
+                            )
+                            db.add(alert)
+                            db.commit()
+                            print(f"[ABUSEIPDB-ALERT] Created suspicious IP alert for {ip} (score: {score}%)")
+        except Exception as e:
+            print(f"[ABUSEIPDB-ALERT] Error querying AbuseIPDB for {ip}: {e}")
+
+
+def check_text_for_vt_threats_and_generate_alerts(db: Session, text: str, source_type: str, source_id: str | int, location: str | None = None):
+    import re
+    import os
+    import base64
+    import httpx
+    
+    api_key = os.getenv("VIRUSTOTAL_API_KEY")
+    if not api_key:
+        return
+        
+    # 1. Scan for file hashes (MD5, SHA1, SHA256)
+    hash_pattern = r'\b([a-fA-F0-9]{64}|[a-fA-F0-9]{40}|[a-fA-F0-9]{32})\b'
+    hashes = re.findall(hash_pattern, text)
+    if hashes:
+        unique_hashes = list(set([h.lower() for h in hashes]))
+        for file_hash in unique_hashes:
+            url = f"https://www.virustotal.com/api/v3/files/{file_hash}"
+            headers = {"x-apikey": api_key}
+            try:
+                with httpx.Client(timeout=5.0) as client:
+                    response = client.get(url, headers=headers)
+                    if response.status_code == 200:
+                        res_data = response.json().get("data", {})
+                        attrs = res_data.get("attributes", {})
+                        stats = attrs.get("last_analysis_stats", {})
+                        malicious = stats.get("malicious", 0)
+                        file_type = attrs.get("type_description", "Bilinmeyen Dosya")
+                        name = attrs.get("meaningful_name", "İsimsiz")
+                        size = attrs.get("size", 0)
+                        
+                        if malicious >= 3:
+                            severity = "high"
+                            if malicious >= 10:
+                                severity = "critical"
+                                
+                            existing = db.query(Alert).filter(
+                                Alert.rule_type == "zararli_hash",
+                                Alert.title.like(f"%{file_hash}%")
+                            ).first()
+                            
+                            if not existing:
+                                msg_source = f"@{source_id}" if source_type == "Twitter" else f"Telegram Kanalı: {source_id}"
+                                alert = Alert(
+                                    rule_type="zararli_hash",
+                                    severity=severity,
+                                    title=f"Zararlı Dosya Hash Tespit Edildi: {file_hash[:8]}...",
+                                    message=f"Tehdit akışında kötü amaçlı yazılım dosya hash'i tespit edildi!\nHash: {file_hash}\nDosya Adı: {name}\nTür: {file_type}\nBoyut: {size} byte\nVT Tespit Oranı: {malicious} motor zararlı buldu\nKaynak: {source_type} ({msg_source})\nMetin: {text[:120]}...",
+                                    location=location or "Siber Uzay",
+                                    tweet_id=source_id if source_type == "Twitter" and isinstance(source_id, int) else None,
+                                    status="active"
+                                )
+                                db.add(alert)
+                                db.commit()
+                                print(f"[VIRUSTOTAL-ALERT] Created malicious hash alert for {file_hash} (malicious: {malicious})")
+            except Exception as e:
+                print(f"[VIRUSTOTAL-ERROR] Hash lookup failed for {file_hash}: {str(e)}")
+
+    # 2. Scan for URLs / Links
+    url_pattern = r'https?://(?:[-\w.]|(?:%[\da-fA-F]{2}))+[^\s]*'
+    urls = re.findall(url_pattern, text)
+    if urls:
+        unique_urls = list(set([u.strip() for u in urls]))
+        for link in unique_urls:
+            try:
+                # Filter out obvious safe links or local routes to save quota
+                if "localhost" in link or "127.0.0.1" in link or "twitter.com" in link or "t.me" in link:
+                    continue
+                url_id = base64.urlsafe_b64encode(link.encode()).decode().strip("=")
+                url = f"https://www.virustotal.com/api/v3/urls/{url_id}"
+                headers = {"x-apikey": api_key}
+                
+                with httpx.Client(timeout=5.0) as client:
+                    response = client.get(url, headers=headers)
+                    if response.status_code == 200:
+                        res_data = response.json().get("data", {})
+                        attrs = res_data.get("attributes", {})
+                        stats = attrs.get("last_analysis_stats", {})
+                        malicious = stats.get("malicious", 0)
+                        
+                        if malicious >= 3:
+                            severity = "high"
+                            if malicious >= 10:
+                                severity = "critical"
+                                
+                            existing = db.query(Alert).filter(
+                                Alert.rule_type == "zararli_link",
+                                Alert.title.like(f"%{link[:30]}%")
+                            ).first()
+                            
+                            if not existing:
+                                msg_source = f"@{source_id}" if source_type == "Twitter" else f"Telegram Kanalı: {source_id}"
+                                alert = Alert(
+                                    rule_type="zararli_link",
+                                    severity=severity,
+                                    title=f"Zararlı Bağlantı Tespit Edildi: {link[:40]}...",
+                                    message=f"Tehdit akışında kötü amaçlı/oltalama (phishing) bağlantısı tespit edildi!\nURL: {link}\nVT Tespit Oranı: {malicious} motor zararlı buldu\nKaynak: {source_type} ({msg_source})\nMetin: {text[:120]}...",
+                                    location=location or "Siber Uzay",
+                                    tweet_id=source_id if source_type == "Twitter" and isinstance(source_id, int) else None,
+                                    status="active"
+                                )
+                                db.add(alert)
+                                db.commit()
+                                print(f"[VIRUSTOTAL-ALERT] Created malicious URL alert for {link} (malicious: {malicious})")
+            except Exception as e:
+                print(f"[VIRUSTOTAL-ERROR] URL lookup failed for {link}: {str(e)}")
+
+
 def check_and_generate_alerts(db: Session, new_tweet: Tweet, keyword: str):
     # Rule 1: threat_score > 15
     if new_tweet.threat_score and new_tweet.threat_score > 15:
@@ -1406,6 +1594,18 @@ def check_and_generate_alerts(db: Session, new_tweet: Tweet, keyword: str):
             )
             db.add(alert)
             db.flush()
+
+    # Rule 1.5: Automatic IP reputation check
+    try:
+        check_text_for_ips_and_generate_alerts(db, new_tweet.tweet_text, source_type="Twitter", source_id=new_tweet.username, location=new_tweet.city)
+    except Exception as ip_err:
+        print(f"[ABUSEIPDB-TWEET] Scan error: {ip_err}")
+
+    # Rule 1.6: Automatic VirusTotal domain/URL/hash threat check
+    try:
+        check_text_for_vt_threats_and_generate_alerts(db, new_tweet.tweet_text, source_type="Twitter", source_id=new_tweet.username, location=new_tweet.city)
+    except Exception as vt_err:
+        print(f"[VIRUSTOTAL-TWEET] Scan error: {vt_err}")
 
     # Rule 2: same location 20 tweets in 10 minutes
     if new_tweet.city and new_tweet.city != "Bilinmeyen":
@@ -2674,6 +2874,541 @@ def set_scan_interval(minutes: int = Query(..., description="Interval in minutes
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Zamanlayıcı güncellenirken hata oluştu: {str(e)}")
+
+
+# Simple In-Memory Weather Cache to prevent API rate limits
+WEATHER_CACHE = {}
+WEATHER_CACHE_DURATION = datetime.timedelta(minutes=10)
+
+@app.get("/api/weather/current")
+async def get_current_weather(city: str = Query(..., description="Şehir adı")):
+    global WEATHER_CACHE
+    import httpx
+    
+    api_key = os.getenv("OPENWEATHER_API_KEY")
+    if not api_key:
+        raise HTTPException(
+            status_code=500, 
+            detail="OpenWeather API Key backend sisteminde tanımlanmamış. Lütfen .env dosyasını kontrol edin."
+        )
+        
+    cleaned_city = city.strip()
+    if not cleaned_city:
+        raise HTTPException(status_code=400, detail="Geçersiz şehir adı.")
+        
+    # Check cache
+    now = datetime.datetime.now()
+    cache_key = cleaned_city.lower()
+    if cache_key in WEATHER_CACHE:
+        cache_entry = WEATHER_CACHE[cache_key]
+        if now - cache_entry["timestamp"] < WEATHER_CACHE_DURATION:
+            return cache_entry["data"]
+            
+    # Fetch from OpenWeather
+    url = f"https://api.openweathermap.org/data/2.5/weather"
+    params = {
+        "q": cleaned_city,
+        "appid": api_key,
+        "units": "metric",
+        "lang": "tr"
+    }
+    
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(url, params=params)
+            
+            if response.status_code == 404:
+                raise HTTPException(status_code=404, detail=f"'{cleaned_city}' şehri OpenWeather veritabanında bulunamadı.")
+            elif response.status_code != 200:
+                detail_msg = f"OpenWeather Hatası: {response.text}"
+                try:
+                    detail_msg = response.json().get("message", detail_msg)
+                except Exception:
+                    pass
+                raise HTTPException(status_code=response.status_code, detail=detail_msg)
+                
+            data = response.json()
+            
+            # Extract relevant info
+            weather_desc = data.get("weather", [{}])[0].get("description", "Bilinmiyor").upper()
+            weather_icon = data.get("weather", [{}])[0].get("icon", "")
+            temp = data.get("main", {}).get("temp", 0)
+            feels_like = data.get("main", {}).get("feels_like", 0)
+            humidity = data.get("main", {}).get("humidity", 0)
+            wind_speed = data.get("wind", {}).get("speed", 0) # m/s
+            wind_deg = data.get("wind", {}).get("deg", 0)
+            clouds = data.get("clouds", {}).get("all", 0)
+            visibility = data.get("visibility", 10000) # meters
+            
+            # Perform tactical suitability evaluations
+            # 1. UAV Flight Suitability (İHA/SİHA Uçuş Durumu)
+            # Severe wind (> 15 m/s) or storm or heavy precipitation makes it critical
+            is_rain_storm = any(w.get("main", "").lower() in ["thunderstorm", "tornado", "squall"] for w in data.get("weather", []))
+            uav_status = "OPTIMAL"
+            uav_reason = "Meteorolojik koşullar İHA/SİHA uçuşu için son derece elverişli."
+            
+            # Convert wind to km/h for reasoning: 1 m/s = 3.6 km/h
+            wind_kmh = round(wind_speed * 3.6, 1)
+            
+            if wind_speed > 15 or is_rain_storm:
+                uav_status = "CRITICAL"
+                uav_reason = f"Şiddetli rüzgar ({wind_kmh} km/sa) veya fırtına nedeniyle İHA/SİHA uçuşu son derece tehlikelidir (NO-FLY)."
+            elif wind_speed > 10 or visibility < 2000 or any(w.get("main", "").lower() in ["rain", "snow", "drizzle", "fog"] for w in data.get("weather", [])):
+                uav_status = "CAUTION"
+                uav_reason = f"Kısıtlı görüş mesafesi, aktif yağış veya aktif rüzgar ({wind_kmh} km/sa) nedeniyle dikkatli uçuş gerçekleştirilmelidir."
+                
+            # 2. Wildfire Spread Risk (Orman Yangın Riski)
+            # Calculated based on wind speed and relative humidity (critical if humidity < 30% and wind > 5 m/s)
+            fire_risk = "LOW"
+            fire_reason = "Nem ve aktif rüzgar seviyeleri yangın yayılım riskini düşük tutuyor."
+            
+            if humidity < 30 and wind_speed > 5:
+                fire_risk = "CRITICAL"
+                fire_reason = f"Aşırı düşük nem (%{humidity}) ve aktif rüzgar ({wind_kmh} km/sa)! Yangın durumunda yayılım hızı aşırı yüksek olacaktır."
+            elif humidity < 40 or wind_speed > 8:
+                fire_risk = "MEDIUM"
+                fire_reason = f"Düşük nem (%{humidity}) veya aktif rüzgar ({wind_kmh} km/sa) nedeniyle orta düzeyde yangın yayılım riski mevcut."
+                
+            # 3. Visibility level
+            visibility_km = round(visibility / 1000.0, 1)
+            visibility_status = "HIGH"
+            if visibility_km < 2.0:
+                visibility_status = "LOW"
+            elif visibility_km < 6.0:
+                visibility_status = "MEDIUM"
+                
+            weather_info = {
+                "city": data.get("name", cleaned_city),
+                "country": data.get("sys", {}).get("country", ""),
+                "coordinates": {
+                    "lat": data.get("coord", {}).get("lat", 0),
+                    "lon": data.get("coord", {}).get("lon", 0)
+                },
+                "temp": round(temp, 1),
+                "feels_like": round(feels_like, 1),
+                "humidity": humidity,
+                "wind_speed": wind_speed, # m/s
+                "wind_kmh": wind_kmh,     # km/h
+                "wind_deg": wind_deg,
+                "clouds": clouds,
+                "visibility_km": visibility_km,
+                "visibility_status": visibility_status,
+                "description": weather_desc,
+                "icon": weather_icon,
+                "tactical_assessment": {
+                    "uav_suitability": {
+                        "status": uav_status,
+                        "reason": uav_reason
+                    },
+                    "wildfire_risk": {
+                        "status": fire_risk,
+                        "reason": fire_reason
+                    }
+                },
+                "timestamp": now.isoformat()
+            }
+            
+            # Save cache
+            WEATHER_CACHE[cache_key] = {
+                "data": weather_info,
+                "timestamp": now
+            }
+            
+            return weather_info
+            
+    except httpx.HTTPError as he:
+        raise HTTPException(status_code=502, detail=f"Hava durumu servisiyle bağlantı kurulamadı: {str(he)}")
+
+
+# Simple In-Memory Cache for AbuseIPDB to respect API limits
+IP_REPUTATION_CACHE = {}
+IP_CACHE_DURATION = datetime.timedelta(minutes=15)
+
+@app.get("/api/cti/abuseipdb")
+async def check_ip_reputation(ip: str = Query(..., description="Sorgulanacak IP Adresi")):
+    global IP_REPUTATION_CACHE
+    import httpx
+    import re
+    
+    api_key = os.getenv("ABUSEIPDB_API_KEY")
+    if not api_key:
+        raise HTTPException(
+            status_code=500,
+            detail="AbuseIPDB API Key backend sisteminde tanımlanmamış. Lütfen .env dosyasını kontrol edin."
+        )
+        
+    cleaned_ip = ip.strip()
+    ip_pattern = r'^\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b$'
+    if not re.match(ip_pattern, cleaned_ip):
+        raise HTTPException(status_code=400, detail="Geçersiz IPv4 adresi.")
+        
+    # Check cache
+    now = datetime.datetime.now()
+    cache_key = cleaned_ip
+    if cache_key in IP_REPUTATION_CACHE:
+        cache_entry = IP_REPUTATION_CACHE[cache_key]
+        if now - cache_entry["timestamp"] < IP_CACHE_DURATION:
+            return cache_entry["data"]
+            
+    # Query AbuseIPDB API
+    url = "https://api.abuseipdb.com/api/v2/check"
+    headers = {
+        "Key": api_key,
+        "Accept": "application/json"
+    }
+    params = {
+        "ipAddress": cleaned_ip,
+        "maxAgeInDays": "90",
+        "verbose": ""
+    }
+    
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(url, headers=headers, params=params)
+            
+            if response.status_code != 200:
+                detail_msg = f"AbuseIPDB Hatası: {response.text}"
+                try:
+                    detail_msg = response.json().get("errors", [{}])[0].get("detail", detail_msg)
+                except Exception:
+                    pass
+                raise HTTPException(status_code=response.status_code, detail=detail_msg)
+                
+            res_data = response.json().get("data", {})
+            
+            score = res_data.get("abuseConfidenceScore", 0)
+            country = res_data.get("countryCode", "Bilinmiyor")
+            isp = res_data.get("isp", "Bilinmeyen ISP")
+            total_reports = res_data.get("totalReports", 0)
+            domain = res_data.get("domain", "")
+            usage_type = res_data.get("usageType", "Bilinmiyor")
+            last_reported = res_data.get("lastReportedAt", "")
+            
+            # Determine CTI threat category
+            threat_category = "CLEAN"
+            threat_reason = "IP adresi temiz görünüyor, herhangi bir kötüye kullanım kaydı bulunamadı."
+            
+            if score >= 50:
+                threat_category = "MALICIOUS"
+                threat_reason = "Yüksek derecede tehlikeli IP! Aktif saldırgan veya kötüye kullanım faaliyeti raporlanmıştır."
+            elif score >= 15:
+                threat_category = "SUSPICIOUS"
+                threat_reason = "Şüpheli IP. Kötü amaçlı tarama, botnet veya spam faaliyetleri ile ilişkili olabilir."
+                
+            reputation_info = {
+                "ip": cleaned_ip,
+                "abuse_score": score,
+                "country": country,
+                "isp": isp,
+                "domain": domain,
+                "usage_type": usage_type,
+                "total_reports": total_reports,
+                "last_reported": last_reported,
+                "threat_category": threat_category,
+                "threat_reason": threat_reason,
+                "timestamp": now.isoformat()
+            }
+            
+            # Save cache
+            IP_REPUTATION_CACHE[cache_key] = {
+                "data": reputation_info,
+                "timestamp": now
+            }
+            
+            return reputation_info
+            
+    except httpx.HTTPError as he:
+        raise HTTPException(status_code=502, detail=f"AbuseIPDB servisiyle bağlantı kurulamadı: {str(he)}")
+
+
+# Simple In-Memory Cache for VirusTotal to respect API limits
+VT_REPUTATION_CACHE = {}
+VT_CACHE_DURATION = datetime.timedelta(minutes=15)
+
+@app.get("/api/cti/virustotal/domain")
+async def check_domain_reputation(domain: str = Query(..., description="Sorgulanacak Domain")):
+    global VT_REPUTATION_CACHE
+    import httpx
+    
+    api_key = os.getenv("VIRUSTOTAL_API_KEY")
+    if not api_key:
+        raise HTTPException(
+            status_code=500,
+            detail="VirusTotal API Key backend sisteminde tanımlanmamış. Lütfen .env dosyasını kontrol edin."
+        )
+        
+    cleaned_domain = domain.strip().lower()
+    
+    # Check cache
+    now = datetime.datetime.now()
+    cache_key = f"domain:{cleaned_domain}"
+    if cache_key in VT_REPUTATION_CACHE:
+        cache_entry = VT_REPUTATION_CACHE[cache_key]
+        if now - cache_entry["timestamp"] < VT_CACHE_DURATION:
+            return cache_entry["data"]
+            
+    # Query VirusTotal API v3
+    url = f"https://www.virustotal.com/api/v3/images/{cleaned_domain}"  # Note: Standard endpoints are domains, urls, files
+    # Standard URL for domain reputation in VirusTotal API v3 is: https://www.virustotal.com/api/v3/domains/{domain}
+    vt_url = f"https://www.virustotal.com/api/v3/domains/{cleaned_domain}"
+    headers = {"x-apikey": api_key}
+    
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(vt_url, headers=headers)
+            
+            if response.status_code != 200:
+                detail_msg = f"VirusTotal Domain Hatası: {response.text}"
+                try:
+                    detail_msg = response.json().get("error", {}).get("message", detail_msg)
+                except Exception:
+                    pass
+                raise HTTPException(status_code=response.status_code, detail=detail_msg)
+                
+            res_data = response.json().get("data", {})
+            attrs = res_data.get("attributes", {})
+            stats = attrs.get("last_analysis_stats", {})
+            
+            malicious = stats.get("malicious", 0)
+            suspicious = stats.get("suspicious", 0)
+            harmless = stats.get("harmless", 0)
+            undetected = stats.get("undetected", 0)
+            reputation = attrs.get("reputation", 0)
+            registrar = attrs.get("registrar", "Bilinmiyor")
+            creation_date_val = attrs.get("creation_date", None)
+            
+            creation_date = "Bilinmiyor"
+            if creation_date_val:
+                try:
+                    creation_date = datetime.datetime.fromtimestamp(creation_date_val).strftime("%Y-%m-%d")
+                except Exception:
+                    pass
+                    
+            categories_dict = attrs.get("categories", {})
+            categories = list(set(categories_dict.values())) if categories_dict else []
+            
+            threat_category = "CLEAN"
+            threat_reason = "Alan adı temiz görünüyor, herhangi bir güvenlik motoru tarafından tehdit tespit edilmedi."
+            
+            if malicious >= 3:
+                threat_category = "MALICIOUS"
+                threat_reason = "Kritik zararlı domain! Karaliste kaydı, oltalama (phishing) veya kötü amaçlı yazılım yayılımı ile ilişkili."
+            elif malicious >= 1 or suspicious >= 1:
+                threat_category = "SUSPICIOUS"
+                threat_reason = "Şüpheli domain. Güvenlik motorları veya kullanıcılar tarafından şüpheli olarak raporlanmıştır."
+                
+            reputation_info = {
+                "type": "domain",
+                "target": cleaned_domain,
+                "malicious": malicious,
+                "suspicious": suspicious,
+                "harmless": harmless,
+                "undetected": undetected,
+                "reputation": reputation,
+                "registrar": registrar,
+                "creation_date": creation_date,
+                "categories": categories,
+                "threat_category": threat_category,
+                "threat_reason": threat_reason,
+                "timestamp": now.isoformat()
+            }
+            
+            # Save cache
+            VT_REPUTATION_CACHE[cache_key] = {
+                "data": reputation_info,
+                "timestamp": now
+            }
+            
+            return reputation_info
+            
+    except httpx.HTTPError as he:
+        raise HTTPException(status_code=502, detail=f"VirusTotal servisiyle bağlantı kurulamadı: {str(he)}")
+
+
+@app.get("/api/cti/virustotal/url")
+async def check_url_reputation(url: str = Query(..., description="Sorgulanacak URL")):
+    global VT_REPUTATION_CACHE
+    import httpx
+    import base64
+    
+    api_key = os.getenv("VIRUSTOTAL_API_KEY")
+    if not api_key:
+        raise HTTPException(
+            status_code=500,
+            detail="VirusTotal API Key backend sisteminde tanımlanmamış. Lütfen .env dosyasını kontrol edin."
+        )
+        
+    cleaned_url = url.strip()
+    
+    # Check cache
+    now = datetime.datetime.now()
+    cache_key = f"url:{cleaned_url}"
+    if cache_key in VT_REPUTATION_CACHE:
+        cache_entry = VT_REPUTATION_CACHE[cache_key]
+        if now - cache_entry["timestamp"] < VT_CACHE_DURATION:
+            return cache_entry["data"]
+            
+    try:
+        # Encode URL safe base64 without padding
+        url_id = base64.urlsafe_b64encode(cleaned_url.encode()).decode().strip("=")
+        
+        # Query VirusTotal API v3
+        target_url = f"https://www.virustotal.com/api/v3/urls/{url_id}"
+        headers = {"x-apikey": api_key}
+        
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(target_url, headers=headers)
+            
+            if response.status_code != 200:
+                detail_msg = f"VirusTotal URL Hatası: {response.text}"
+                try:
+                    detail_msg = response.json().get("error", {}).get("message", detail_msg)
+                except Exception:
+                    pass
+                raise HTTPException(status_code=response.status_code, detail=detail_msg)
+                
+            res_data = response.json().get("data", {})
+            attrs = res_data.get("attributes", {})
+            stats = attrs.get("last_analysis_stats", {})
+            
+            malicious = stats.get("malicious", 0)
+            suspicious = stats.get("suspicious", 0)
+            harmless = stats.get("harmless", 0)
+            undetected = stats.get("undetected", 0)
+            reputation = attrs.get("reputation", 0)
+            title = attrs.get("title", "Başlıksız")
+            
+            categories_dict = attrs.get("categories", {})
+            categories = list(set(categories_dict.values())) if categories_dict else []
+            
+            threat_category = "CLEAN"
+            threat_reason = "Bağlantı temiz görünüyor, herhangi bir güvenlik motoru tarafından tehdit tespit edilmedi."
+            
+            if malicious >= 3:
+                threat_category = "MALICIOUS"
+                threat_reason = "Tehlikeli bağlantı! Oltalama (phishing), exploit yayılımı veya malware içeren zararlı sayfa."
+            elif malicious >= 1 or suspicious >= 1:
+                threat_category = "SUSPICIOUS"
+                threat_reason = "Şüpheli bağlantı. Bazı analizörler tarafından zararlı veya güvensiz olarak raporlanmıştır."
+                
+            reputation_info = {
+                "type": "url",
+                "target": cleaned_url,
+                "malicious": malicious,
+                "suspicious": suspicious,
+                "harmless": harmless,
+                "undetected": undetected,
+                "reputation": reputation,
+                "title": title,
+                "categories": categories,
+                "threat_category": threat_category,
+                "threat_reason": threat_reason,
+                "timestamp": now.isoformat()
+            }
+            
+            # Save cache
+            VT_REPUTATION_CACHE[cache_key] = {
+                "data": reputation_info,
+                "timestamp": now
+            }
+            
+            return reputation_info
+            
+    except httpx.HTTPError as he:
+        raise HTTPException(status_code=502, detail=f"VirusTotal servisiyle bağlantı kurulamadı: {str(he)}")
+
+
+@app.get("/api/cti/virustotal/hash")
+async def check_hash_reputation(hash: str = Query(..., description="Sorgulanacak Hash (MD5/SHA1/SHA256)")):
+    global VT_REPUTATION_CACHE
+    import httpx
+    import re
+    
+    api_key = os.getenv("VIRUSTOTAL_API_KEY")
+    if not api_key:
+        raise HTTPException(
+            status_code=500,
+            detail="VirusTotal API Key backend sisteminde tanımlanmamış. Lütfen .env dosyasını kontrol edin."
+        )
+        
+    cleaned_hash = hash.strip().lower()
+    if not re.match(r'^(?:[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$', cleaned_hash):
+        raise HTTPException(status_code=400, detail="Geçersiz dosya hash formatı (MD5/SHA1/SHA256 olmalıdır).")
+        
+    # Check cache
+    now = datetime.datetime.now()
+    cache_key = f"hash:{cleaned_hash}"
+    if cache_key in VT_REPUTATION_CACHE:
+        cache_entry = VT_REPUTATION_CACHE[cache_key]
+        if now - cache_entry["timestamp"] < VT_CACHE_DURATION:
+            return cache_entry["data"]
+            
+    # Query VirusTotal API v3
+    url = f"https://www.virustotal.com/api/v3/files/{cleaned_hash}"
+    headers = {"x-apikey": api_key}
+    
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(url, headers=headers)
+            
+            if response.status_code != 200:
+                detail_msg = f"VirusTotal Hash Hatası: {response.text}"
+                try:
+                    detail_msg = response.json().get("error", {}).get("message", detail_msg)
+                except Exception:
+                    pass
+                raise HTTPException(status_code=response.status_code, detail=detail_msg)
+                
+            res_data = response.json().get("data", {})
+            attrs = res_data.get("attributes", {})
+            stats = attrs.get("last_analysis_stats", {})
+            
+            malicious = stats.get("malicious", 0)
+            suspicious = stats.get("suspicious", 0)
+            harmless = stats.get("harmless", 0)
+            undetected = stats.get("undetected", 0)
+            reputation = attrs.get("reputation", 0)
+            
+            size = attrs.get("size", 0)
+            type_desc = attrs.get("type_description", "Bilinmeyen Dosya")
+            name = attrs.get("meaningful_name", "Bilinmeyen")
+            
+            threat_category = "CLEAN"
+            threat_reason = "Dosya temiz görünüyor, güvenlik motorları tarafından herhangi bir malware kaydı bulunamadı."
+            
+            if malicious >= 3:
+                threat_category = "MALICIOUS"
+                threat_reason = "Tehlikeli dosya! Virüs, ransomware, trojan veya spyware olarak tescillenmiştir."
+            elif malicious >= 1 or suspicious >= 1:
+                threat_category = "SUSPICIOUS"
+                threat_reason = "Şüpheli dosya. Az sayıda güvenlik motoru tarafından şüpheli/adware olarak raporlanmıştır."
+                
+            reputation_info = {
+                "type": "hash",
+                "target": cleaned_hash,
+                "malicious": malicious,
+                "suspicious": suspicious,
+                "harmless": harmless,
+                "undetected": undetected,
+                "reputation": reputation,
+                "size": size,
+                "file_type": type_desc,
+                "name": name,
+                "threat_category": threat_category,
+                "threat_reason": threat_reason,
+                "timestamp": now.isoformat()
+            }
+            
+            # Save cache
+            VT_REPUTATION_CACHE[cache_key] = {
+                "data": reputation_info,
+                "timestamp": now
+            }
+            
+            return reputation_info
+            
+    except httpx.HTTPError as he:
+        raise HTTPException(status_code=502, detail=f"VirusTotal servisiyle bağlantı kurulamadı: {str(he)}")
 
 
 # Import and include Telegram router & models at the bottom to avoid circular dependencies
