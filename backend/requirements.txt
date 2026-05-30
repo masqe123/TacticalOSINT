@@ -1,0 +1,14 @@
+fastapi==0.111.0
+uvicorn==0.30.1
+psycopg2-binary==2.9.9
+sqlalchemy==2.0.30
+pydantic==2.7.2
+apscheduler
+spacy
+httpx
+beautifulsoup4
+lxml
+passlib[bcrypt]==1.7.4
+psutil
+telethon==1.36.0
+redis==5.0.4
